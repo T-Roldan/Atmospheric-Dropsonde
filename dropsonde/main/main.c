@@ -216,35 +216,40 @@ static esp_err_t lora_init(void) {
 }
 
 static void lora_send_packet(const uint8_t *data, size_t len) {
-    lora_write_reg(0x01, 0x81);
-    lora_write_reg(0x0D, 0x00);
+    lora_write_reg(0x01, 0x81); // Standby
+    lora_write_reg(0x0E, 0x00); // Set FIFO TX Base Address to 0x00 (defaults to 0x80!)
+    lora_write_reg(0x0D, 0x00); // Set FIFO Address Pointer to 0x00
+
     for (size_t i = 0; i < len; i++) {
         lora_write_reg(0x00, data[i]);
     }
-    lora_write_reg(0x22, (uint8_t)len);
-    lora_write_reg(0x12, 0xFF);
-    lora_write_reg(0x01, 0x83);
+
+    lora_write_reg(0x22, (uint8_t)len); // Payload length = 28 bytes
+    lora_write_reg(0x12, 0xFF);         // Clear all IRQs
+    lora_write_reg(0x01, 0x83);         // TX mode
 
     while ((lora_read_reg(0x12) & 0x08) == 0) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
-    lora_write_reg(0x12, 0x08);
+    lora_write_reg(0x12, 0x08);         // Clear TxDone IRQ
 }
 
 // --- Minimal NMEA ($GPGGA / $GPRMC) Parser ---
 static void parse_nmea_line(char *line, telemetry_packet_t *pkt) {
     if (strncmp(line, "$GPGGA", 6) == 0 || strncmp(line, "$GNGGA", 6) == 0) {
-        char *tok = strtok(line, ",");
+        char *save_tok = NULL;
+        char *tok = strtok_r(line, ",", &save_tok);
         int field = 0;
         while (tok) {
             if (field == 6) pkt->fix_valid = (atoi(tok) > 0) ? 1 : 0;
             if (field == 7) pkt->sats = (uint8_t)atoi(tok);
             if (field == 9) pkt->gps_alt_mm = (int32_t)(atof(tok) * 1000.0);
-            tok = strtok(NULL, ",");
+            tok = strtok_r(NULL, ",", &save_tok);
             field++;
         }
     } else if (strncmp(line, "$GPRMC", 6) == 0 || strncmp(line, "$GNRMC", 6) == 0) {
-        char *tok = strtok(line, ",");
+        char *save_tok = NULL;
+        char *tok = strtok_r(line, ",", &save_tok);
         int field = 0;
         double raw_lat = 0, raw_lon = 0;
         char ns = 'N', ew = 'E';
@@ -255,7 +260,7 @@ static void parse_nmea_line(char *line, telemetry_packet_t *pkt) {
             if (field == 6) ew = tok[0];
             if (field == 7) pkt->wind_spd_cms = (uint16_t)(atof(tok) * 0.514444 * 100.0);
             if (field == 8) pkt->wind_dir_cdeg = (uint16_t)(atof(tok) * 100.0);
-            tok = strtok(NULL, ",");
+            tok = strtok_r(NULL, ",", &save_tok);
             field++;
         }
         int lat_deg = (int)(raw_lat / 100);
@@ -316,10 +321,11 @@ void app_main(void) {
         int len = uart_read_bytes(UART_PORT, uart_buf, sizeof(uart_buf) - 1, pdMS_TO_TICKS(50));
         if (len > 0) {
             uart_buf[len] = '\0';
-            char *line = strtok((char *)uart_buf, "\r\n");
+            char *save_line = NULL;
+            char *line = strtok_r((char *)uart_buf, "\r\n", &save_line);
             while (line) {
                 parse_nmea_line(line, &pkt);
-                line = strtok(NULL, "\r\n");
+                line = strtok_r(NULL, "\r\n", &save_line);
             }
         }
 
