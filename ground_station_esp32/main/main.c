@@ -51,11 +51,24 @@ static uint8_t lora_read_reg(uint8_t reg) {
     return rx[1];
 }
 
+static void lora_read_fifo(uint8_t *buf, size_t len) {
+    uint8_t tx[29] = { 0x00 }; // Address 0x00 (read) followed by 28 dummy bytes
+    uint8_t rx[29] = { 0 };
+    spi_transaction_t t = {
+        .length = (len + 1) * 8,
+        .tx_buffer = tx,
+        .rx_buffer = rx
+    };
+    spi_device_transmit(lora_spi, &t);
+    memcpy(buf, &rx[1], len);
+}
+
 static void lora_start_receive(void) {
     lora_write_reg(0x01, 0x81); // Standby
     lora_write_reg(0x40, 0x00); // DIO0 mapping = RxDone (00)
     lora_write_reg(0x12, 0xFF); // Clear all IRQs
-    lora_write_reg(0x0D, 0x00); // Reset FIFO address pointer
+    lora_write_reg(0x0F, 0x00); // Set FIFO RX Base Address to 0x00
+    lora_write_reg(0x0D, 0x00); // Reset FIFO Address Pointer to 0x00
     lora_write_reg(0x01, 0x85); // RX Continuous mode
 }
 
@@ -145,10 +158,7 @@ void app_main(void) {
                     lora_write_reg(0x0D, fifo_addr);
 
                     telemetry_packet_t pkt;
-                    uint8_t *buf = (uint8_t *)&pkt;
-                    for (size_t i = 0; i < sizeof(pkt); i++) {
-                        buf[i] = lora_read_reg(0x00);
-                    }
+                    lora_read_fifo((uint8_t *)&pkt, sizeof(pkt));
 
                     // Calculate SNR (dB) and Packet RSSI (dBm) per SX1278 datasheet (LF port < 525 MHz)
                     int8_t raw_snr = (int8_t)lora_read_reg(0x19);
@@ -157,7 +167,7 @@ void app_main(void) {
                     float rssi_dbm = -164.0f + raw_rssi + (snr_db < 0 ? snr_db : 0.0f);
 
                     float press_hpa = pkt.press_pa / 100.0f;
-                    float baro_alt_m = 44330.0f * (1.0f - powf(press_hpa / 1013.25f, 0.1903f));
+                    float baro_alt_m = 44330.0f * (1.0f - powf(press_hpa / 1016.03f, 0.1903f));
 
                     printf("DATA:%u,%u,%.7f,%.7f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%.1f,%.2f\n",
                            pkt.packet_id,
