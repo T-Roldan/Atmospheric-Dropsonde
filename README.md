@@ -1,4 +1,4 @@
-# Autonomous Atmospheric Dropsonde Package (5 km Altitude Profiling)
+# Atmospheric Dropsonde Package (~5 km Altitude Profiling)
 
 An autonomous, lightweight atmospheric dropsonde system designed to profile meteorological parameters (**Temperature**, **Barometric Pressure**, **Relative Humidity**, **GPS Position/Altitude**, and **Horizontal Wind Speed/Direction**) from **5 km altitude down to ground level**, transmitting live telemetry over **433 MHz LoRa** to a portable ground station.
 
